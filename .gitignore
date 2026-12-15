@@ -1,0 +1,14 @@
+__pycache__/
+*.pyc
+.venv/
+venv/
+.env
+data/raw/*.json
+data/raw/*.jsonl
+data/raw/*.csv
+!data/raw/.gitkeep
+*.ckpt.json
+.DS_Store
+
+# row-level scraped data -- not safe to publish per Green's ToS, see README
+data/processed/jobs_merged.csv
