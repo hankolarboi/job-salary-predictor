@@ -2,88 +2,101 @@
 e-Stat wage benchmark fetcher
 ============================================================
 Pulls the government Basic Survey on Wage Structure (賃金構造基本統計調査)
-job-type salary table as an official ground-truth benchmark, used to
+occupation-level wage table as an official ground-truth benchmark, used to
 sanity-check the salary ranges scraped from Green job postings.
 
 100% public data, no ToS concerns -- this is the one data source in the
-pipeline you can freely republish.
+pipeline that's safe to republish freely.
 
-Requires a free e-Stat app ID (no credit card):
-https://www.e-stat.go.jp/mypage/user/preregister
+Uses e-Stat's direct file-download endpoint, which needs no API key /
+no account (unlike the getStatsData REST API, which requires a free
+appId). The table is "（職種）第１表 職種（小分類）別きまって支給する現金給与額、
+所定内給与額及び年間賞与その他特別給与額（産業計）" -- occupation-level wages,
+all industries, all company sizes combined.
 
-Set ESTAT_APP_ID and ESTAT_STATS_DATA_ID in .env (see .env.example for
-where to find/verify the table id -- e-Stat republishes this table under
-a new id most years).
+Caveat: Japan's official occupational classification predates most
+modern tech job titles, so only 3 of our 7 target categories have a
+direct match here (システムコンサルタント・設計者 -> it_consultant,
+ソフトウェア作成者 -> systems_engineer, その他の情報処理・通信技術者 ->
+infra_engineer). There's no government category for data analyst/data
+scientist/ML engineer/AI engineer -- those just aren't part of the
+standard classification yet.
+
+e-Stat republishes this table under a new stat_infid most years; check
+https://www.e-stat.go.jp/stat-search/files?toukei=00450091&tstat=000001011429
+for the current year's id if STAT_INFID below starts 404ing.
 
 Usage:
     python fetch_wage_stats.py
 """
 
-import csv
-import os
 from pathlib import Path
 
+import pandas as pd
 import requests
-from dotenv import load_dotenv
 
-load_dotenv()
+STAT_INFID = "000040421116"  # 令和7年 (2025) survey, 職種（小分類）第１表
+DOWNLOAD_URL = f"https://www.e-stat.go.jp/stat-search/file-download?statInfId={STAT_INFID}&fileKind=4"
 
-APP_ID = os.environ.get("ESTAT_APP_ID")
-STATS_DATA_ID = os.environ.get("ESTAT_STATS_DATA_ID", "0003030670")
-OUT_PATH = Path(__file__).resolve().parent.parent / "data" / "raw" / "estat_wage_by_occupation.csv"
+RAW_DIR = Path(__file__).resolve().parent.parent / "data" / "raw"
+OUT_PATH = RAW_DIR / "estat_wage_by_occupation.csv"
 
-API_URL = "https://api.e-stat.go.jp/rest/3.0/app/json/getStatsData"
+# column indices in the 企業規模計（10人以上）block, all industries combined
+COL_JOB_NAME = 1
+COL_MONTHLY_CASH_WAGE = 7   # きまって支給する現金給与額 (千円/month)
+COL_ANNUAL_BONUS = 9        # 年間賞与その他特別給与額 (千円/year)
+COL_WORKER_COUNT = 10       # 労働者数 (十人)
+
+CATEGORY_MAP = {
+    "システムコンサルタント・設計者": "it_consultant",
+    "ソフトウェア作成者": "systems_engineer",
+    "その他の情報処理・通信技術者": "infra_engineer",
+}
 
 
 def fetch():
-    if not APP_ID or APP_ID == "your_free_estat_app_id_here":
-        raise SystemExit(
-            "ESTAT_APP_ID not set. Get a free app ID (no credit card) at "
-            "https://www.e-stat.go.jp/mypage/user/preregister and put it in .env"
-        )
-
-    params = {
-        "appId": APP_ID,
-        "statsDataId": STATS_DATA_ID,
-        "metaGetFlg": "Y",
-        "cntGetFlg": "N",
-    }
-    resp = requests.get(API_URL, params=params, timeout=30)
+    resp = requests.get(DOWNLOAD_URL, headers={"User-Agent": "Mozilla/5.0"}, timeout=30)
     resp.raise_for_status()
-    payload = resp.json()
+    xlsx_path = RAW_DIR / "estat_wage_by_occupation_raw.xlsx"
+    RAW_DIR.mkdir(parents=True, exist_ok=True)
+    xlsx_path.write_bytes(resp.content)
 
-    result = payload.get("GET_STATS_DATA", {}).get("RESULT", {})
-    if result.get("status") != 0:
-        raise SystemExit(f"e-Stat API error: {result.get('errorMsg')}")
+    df = pd.read_excel(xlsx_path, sheet_name=0, header=None)
 
-    data = payload["GET_STATS_DATA"]["STATISTICAL_DATA"]
-    class_objs = data["CLASS_INF"]["CLASS_OBJ"]
-    code_maps = {}
-    for obj in class_objs:
-        classes = obj["CLASS"]
-        if isinstance(classes, dict):
-            classes = [classes]
-        code_maps[obj["@id"]] = {c["@code"]: c["@name"] for c in classes}
+    rows = []
+    for _, r in df.iterrows():
+        name = r[COL_JOB_NAME]
+        if not isinstance(name, str):
+            continue
+        name = name.replace("　", "").replace("\n", "").replace("男女計", "").strip()
+        if not name or name == "不詳":
+            continue
+        monthly_wage = pd.to_numeric(r[COL_MONTHLY_CASH_WAGE], errors="coerce")
+        bonus = pd.to_numeric(r[COL_ANNUAL_BONUS], errors="coerce")
+        workers = pd.to_numeric(r[COL_WORKER_COUNT], errors="coerce")
+        if pd.isna(monthly_wage) or pd.isna(bonus):
+            continue
+        annual_salary_jpy = (monthly_wage * 12 + bonus) * 1000
+        rows.append({
+            "job_name_ja": name,
+            "category": CATEGORY_MAP.get(name),
+            "monthly_cash_wage_jpy": monthly_wage * 1000,
+            "annual_bonus_jpy": bonus * 1000,
+            "estimated_annual_salary_jpy": annual_salary_jpy,
+            "worker_count_tens": workers,
+        })
 
-    values = data["DATA_INF"]["VALUE"]
-    if isinstance(values, dict):
-        values = [values]
-
-    OUT_PATH.parent.mkdir(parents=True, exist_ok=True)
-    with OUT_PATH.open("w", newline="", encoding="utf-8") as f:
-        writer = csv.writer(f)
-        header = [k for k in values[0].keys() if k != "$"] + ["value"]
-        writer.writerow(header)
-        for v in values:
-            row = []
-            for k, val in v.items():
-                if k == "$":
-                    continue
-                row.append(code_maps.get(k, {}).get(val, val))
-            row.append(v.get("$"))
-            writer.writerow(row)
-
-    print(f"wrote {len(values)} rows to {OUT_PATH}")
+    out = pd.DataFrame(rows)
+    # The sheet repeats the full occupation list 3x (男女計/男/女 gender
+    # splits back to back, ~145 rows apart) with no reliable per-block
+    # marker after the first row -- keep first occurrence per occupation,
+    # which is always the 男女計 (combined) figure.
+    out = out.drop_duplicates(subset="job_name_ja", keep="first")
+    out.to_csv(OUT_PATH, index=False)
+    print(f"wrote {len(out)} occupation rows to {OUT_PATH}")
+    matched = out[out["category"].notna()]
+    print(f"\n{len(matched)} rows matched to our target categories:")
+    print(matched[["job_name_ja", "category", "estimated_annual_salary_jpy"]].to_string(index=False))
 
 
 if __name__ == "__main__":

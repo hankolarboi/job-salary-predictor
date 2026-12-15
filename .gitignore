@@ -6,6 +6,7 @@ venv/
 data/raw/*.json
 data/raw/*.jsonl
 data/raw/*.csv
+data/raw/*.xlsx
 !data/raw/.gitkeep
 *.ckpt.json
 .DS_Store

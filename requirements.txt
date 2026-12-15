@@ -2,6 +2,7 @@ requests
 beautifulsoup4
 lxml
 pandas
+openpyxl
 tqdm
 python-dateutil
 scikit-learn==1.8.0
@@ -10,4 +11,3 @@ scipy==1.17.0
 joblib==1.5.3
 streamlit
 plotly
-python-dotenv

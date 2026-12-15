@@ -12,7 +12,14 @@ infra engineer, IT consultant, AI engineer.
   aggregated stats/predictions, never raw scraped listings.
 - **e-Stat** (Japanese government Basic Survey on Wage Structure) — official
   salary-by-occupation benchmarks, used to sanity-check scraped figures.
-  Requires a free app ID from https://www.e-stat.go.jp/api/ (no credit card).
+  Downloaded directly, no account/API key needed. Only 3 of our 7 categories
+  have a government equivalent (Japan's official occupational classification
+  predates titles like "data scientist"): システムコンサルタント・設計者 →
+  it_consultant (¥8.89M), ソフトウェア作成者 → systems_engineer (¥5.78M),
+  その他の情報処理・通信技術者 → infra_engineer (¥6.10M). Saved to
+  `data/raw/estat_wage_by_occupation.csv` (148 occupations economy-wide,
+  gitignored like the rest of data/raw — but this one's public data, safe
+  to keep if you want it tracked).
 - Existing public dataset — bootstraps the model before the scraper has
   accumulated enough volume. Recommended:
   [Global AI, ML & Data Science Salaries 2020-2026](https://www.kaggle.com/datasets/hitarthjain0/global-ai-ml-data-science-salaries-2026)
@@ -30,7 +37,6 @@ infra engineer, IT consultant, AI engineer.
 python3 -m venv venv
 source venv/bin/activate
 pip install -r requirements.txt
-cp .env.example .env   # fill in ESTAT_APP_ID
 ```
 
 ## Pipeline
@@ -67,6 +73,6 @@ done and committed locally in this repo's git history.
    it at this repo with `dashboard/app.py` as the entry point. Free tier,
    no card required.
 
-If you also want the e-Stat benchmark or Kaggle bootstrap data wired in,
-grab the free credentials/download noted under Data sources above, then
-re-run steps 2-5 of the pipeline before redeploying.
+If you also want the Kaggle bootstrap data wired in, grab the free
+download noted under Data sources above, then re-run steps 3-5 of the
+pipeline before redeploying.
