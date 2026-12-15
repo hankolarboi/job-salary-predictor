@@ -55,11 +55,11 @@ pip install -r requirements.txt
    the dashboard actually reads)
 6. `streamlit run dashboard/app.py` — run the dashboard locally
 
-Status: 2,089 Green listings scraped + 34 ai-jobs.net Japan rows = 1,105
-rows survived salary-parsing + categorization. Category classifier ~84%
-accuracy, salary regressor MAE ~¥1.3M against a ¥6.5M median (Ridge on
+Status: 3,084 Green listings scraped + 34 ai-jobs.net Japan rows = 1,587
+rows survived salary-parsing + categorization. Category classifier ~91%
+accuracy, salary regressor MAE ~¥1.4M against a ¥6.25M median (Ridge on
 log1p(salary), picked over GradientBoosting/RandomForest/ExtraTrees/
-ElasticNet via 5-fold CV -- sparse TF-IDF + one-hot on ~1k rows favors a
+ElasticNet via 5-fold CV -- sparse TF-IDF + one-hot on ~1.5k rows favors a
 linear model). Re-running the scraper periodically (it checkpoints and
 skips already-seen listings) will grow the dataset and should improve
 both further.
