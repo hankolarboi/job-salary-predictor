@@ -96,8 +96,14 @@ def load_green() -> pd.DataFrame:
     return df[["title", "category", "salary_min_jpy", "salary_max_jpy", "skills", "area", "source"]]
 
 
+USD_TO_JPY = 161.5  # fixed snapshot rate, mid-December 2026 -- not live
+
+
 def load_kaggle_bootstrap() -> pd.DataFrame:
-    """Optional. See README for where to download this file."""
+    """ai-jobs.net salary survey (CC0, mirrored at
+    github.com/foorilla/ai-jobs-net-salaries -- the source behind several
+    Kaggle re-uploads, no login needed to fetch directly). See README.
+    """
     path = RAW_DIR / "kaggle_salaries.csv"
     if not path.exists():
         print(f"[clean_merge] {path.name} not found, skipping bootstrap dataset "
@@ -105,22 +111,31 @@ def load_kaggle_bootstrap() -> pd.DataFrame:
         return pd.DataFrame()
 
     raw = pd.read_csv(path)
-    # Column names vary by Kaggle dataset version; adjust these to match
-    # whatever file you actually download.
+    # Column names vary by dataset version; adjust these to match whatever
+    # file you actually have. Prefer the pre-converted USD column over the
+    # raw 'salary' column, which is in each row's local currency.
     title_col = next((c for c in raw.columns if c.lower() in ("job_title", "title", "role")), None)
-    salary_col = next((c for c in raw.columns if "salary" in c.lower() and "jpy" not in c.lower()), None)
-    country_col = next((c for c in raw.columns if "country" in c.lower()), None)
+    salary_col = next((c for c in raw.columns if "salary_in_usd" in c.lower()), None)
+    if salary_col is None:
+        salary_col = next((c for c in raw.columns if "salary" in c.lower() and "jpy" not in c.lower()), None)
+    country_col = next(
+        (c for c in raw.columns if c.lower() in ("employee_residence", "country", "residence")), None
+    )
     if title_col is None or salary_col is None:
         print("[clean_merge] kaggle_salaries.csv columns not recognized, skipping")
         return pd.DataFrame()
 
     if country_col:
         raw = raw[raw[country_col].astype(str).str.upper().isin(["JP", "JAPAN"])]
+    else:
+        print("[clean_merge] no country column found, cannot filter to Japan -- skipping")
+        return pd.DataFrame()
 
     raw["category"] = raw[title_col].astype(str).apply(classify)
     raw = raw[raw["category"].notna()].copy()
-    raw["salary_min_jpy"] = raw[salary_col]
-    raw["salary_max_jpy"] = raw[salary_col]
+    salary_jpy = pd.to_numeric(raw[salary_col], errors="coerce") * USD_TO_JPY
+    raw["salary_min_jpy"] = salary_jpy
+    raw["salary_max_jpy"] = salary_jpy
     raw["skills"] = ""
     raw["area"] = "Japan"
     raw["source"] = "kaggle_bootstrap"

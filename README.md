@@ -20,14 +20,17 @@ infra engineer, IT consultant, AI engineer.
   `data/raw/estat_wage_by_occupation.csv` (148 occupations economy-wide,
   gitignored like the rest of data/raw — but this one's public data, safe
   to keep if you want it tracked).
-- Existing public dataset — bootstraps the model before the scraper has
-  accumulated enough volume. Recommended:
-  [Global AI, ML & Data Science Salaries 2020-2026](https://www.kaggle.com/datasets/hitarthjain0/global-ai-ml-data-science-salaries-2026)
-  (151k real, self-reported salaries, includes a Japan subset). Requires a
-  free Kaggle login to download — save the CSV as
-  `data/raw/kaggle_salaries.csv`. `model/clean_merge.py` auto-detects
-  common column name variants, but check them against whatever version
-  you actually download.
+- **ai-jobs.net salary survey** — bootstraps the model before the scraper has
+  accumulated enough volume. The Kaggle mirrors of this dataset need a free
+  login, but the source itself doesn't: CC0 public domain, mirrored at
+  [github.com/foorilla/ai-jobs-net-salaries](https://github.com/foorilla/ai-jobs-net-salaries),
+  fetched directly with no account needed. 151k international self-reported
+  salaries, filtered to the 34 Japan-resident rows (small, but they land
+  right in our weakest categories: data analyst, data scientist, ML/AI
+  engineer). USD converted to JPY at a fixed snapshot rate (¥161.5/$,
+  mid-December 2026) since the dataset doesn't report local currency for
+  every row. Saved as `data/raw/kaggle_salaries.csv` (filename kept for
+  continuity with `model/clean_merge.py`, despite not coming from Kaggle).
 - Wantedly was considered but is currently offline (company-wide outage
   from a security incident, Dec 2026) — dropped from the data sources.
 
@@ -52,27 +55,24 @@ pip install -r requirements.txt
    the dashboard actually reads)
 6. `streamlit run dashboard/app.py` — run the dashboard locally
 
-Status as of first run: 2,089 listings scraped across the 6 Green search
-buckets, 1,089 survived salary-parsing + categorization, category classifier
-~82% accuracy, salary regressor MAE ~¥1.33M against a ¥6.5M median. Re-running
-the scraper periodically (it checkpoints and skips already-seen listings) will
-grow the dataset and should improve both.
+Status: 2,089 Green listings scraped + 34 ai-jobs.net Japan rows = 1,105
+rows survived salary-parsing + categorization. Category classifier ~84%
+accuracy, salary regressor MAE ~¥1.3M against a ¥6.5M median (Ridge on
+log1p(salary), picked over GradientBoosting/RandomForest/ExtraTrees/
+ElasticNet via 5-fold CV -- sparse TF-IDF + one-hot on ~1k rows favors a
+linear model). Re-running the scraper periodically (it checkpoints and
+skips already-seen listings) will grow the dataset and should improve
+both further.
 
-## Deploying (free, no credit card) — manual steps
+## Deployed
 
-Both of these need your own login, so they're not something I can do for
-you. Everything else (scrape → train → aggregate → dashboard) is already
-done and committed locally in this repo's git history.
+Live at https://job-salary-predictor-m5fetzvdxmcomsvv9ktmyi.streamlit.app/,
+deployed from this repo's `main` branch via Streamlit Community Cloud
+(free tier, no card). `requirements.txt` and `runtime.txt` pin exact
+dependency + Python versions to match what trained the committed
+`model/*.pkl` files -- scikit-learn's pickle format isn't stable across
+versions, so an unpinned cloud environment will fail to unpickle them.
 
-1. Create a new repo on github.com (your own account) and push this one:
-   ```bash
-   git remote add origin <your-new-repo-url>
-   git push -u origin main
-   ```
-2. Go to https://share.streamlit.io, sign in with GitHub, "New app", point
-   it at this repo with `dashboard/app.py` as the entry point. Free tier,
-   no card required.
-
-If you also want the Kaggle bootstrap data wired in, grab the free
-download noted under Data sources above, then re-run steps 3-5 of the
-pipeline before redeploying.
+To redeploy after retraining: commit the updated `.pkl` files and
+`data/processed/aggregates.json`, then `git push` -- Streamlit Cloud
+rebuilds automatically on push to the connected branch.
